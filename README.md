@@ -236,6 +236,8 @@ To start the BEAM actor supervisor and HTTP/Prometheus metrics server on port 80
 gleam run daemon --port 8080
 ```
 
+The daemon serves the REST router (`/health`, `/metrics`, `/api/v1/status`, `/api/v1/fleet`, `POST /api/v1/orders`) until it is stopped; it exits 1 if the port can't be bound. No robots are connected to it yet, so fleet counts read zero.
+
 Query the health endpoint:
 ```bash
 curl http://localhost:8080/health
