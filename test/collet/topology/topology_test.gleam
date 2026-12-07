@@ -138,3 +138,40 @@ pub fn grid_warehouse_generator_and_json_test() {
   assert string.contains(json_str, "nodes")
   assert string.contains(json_str, "edges")
 }
+
+pub fn parser_from_json_round_trip_test() {
+  let grid = parser.create_grid_warehouse("G", "Grid", 3, 2, 5.0)
+  let assert Ok(loaded) = parser.from_json(parser.to_json(grid))
+  assert loaded.id == "G"
+  assert loaded.name == "Grid"
+  assert loaded.nodes == grid.nodes
+  assert loaded.edges == grid.edges
+  // Adjacency lists hold the same edges; their order follows JSON order.
+  let sorted = fn(m: map.WarehouseMap) {
+    dict.map_values(m.outgoing, fn(_, ids) { list.sort(ids, string.compare) })
+  }
+  assert sorted(loaded) == sorted(grid)
+  assert map.validate(loaded) == []
+}
+
+pub fn parser_from_json_defaults_and_dangling_edge_test() {
+  let source =
+    "{\"id\": \"M\", \"nodes\": [{\"id\": \"A\", \"x\": 0, \"y\": 0},"
+    <> " {\"id\": \"B\", \"x\": 4.5, \"y\": 0}],"
+    <> " \"edges\": [{\"id\": \"AB\", \"start_node_id\": \"A\","
+    <> " \"end_node_id\": \"B\", \"length_meters\": 4.5, \"max_forward_speed\": 2},"
+    <> " {\"id\": \"BC\", \"start_node_id\": \"B\", \"end_node_id\": \"C\","
+    <> " \"length_meters\": 1, \"max_forward_speed\": 1}]}"
+  let assert Ok(loaded) = parser.from_json(source)
+  assert loaded.name == "M"
+  let assert Ok(a) = map.get_node(loaded, "A")
+  assert a.clearance_radius == 0.8
+  let assert Ok(ab) = map.get_edge(loaded, "AB")
+  assert ab.max_forward_speed == 2.0
+  assert map.validate(loaded) == ["Edge BC references non-existent end node C"]
+}
+
+pub fn parser_from_json_rejects_malformed_input_test() {
+  let assert Error(_) = parser.from_json("{\"id\": \"M\"")
+  let assert Error(_) = parser.from_json("{\"id\": \"M\", \"nodes\": [{}]}")
+}
