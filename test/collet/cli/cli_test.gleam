@@ -1,7 +1,8 @@
 import collet/actor/fleet_manager.{FleetStatusSnapshot}
 import collet/actor/robot_session.{VehicleTelemetry}
 import collet/cli/args.{
-  BenchmarkMode, DaemonMode, SimulateMode, ValidateTopologyMode,
+  BenchmarkMode, DaemonMode, HelpMode, SimulateMode, ValidateTopologyMode,
+  VersionMode,
 }
 import collet/cli/dashboard
 import collet/geometry/transform.{Transform2D}
@@ -32,6 +33,18 @@ pub fn cli_argument_parsing_flags_test() {
   let cfg3 = args.parse(["benchmark", "-d", "120"])
   assert cfg3.mode == BenchmarkMode
   assert cfg3.duration_sec == 120.0
+}
+
+pub fn cli_help_and_version_commands_test() {
+  assert args.parse(["help"]).mode == HelpMode
+  assert args.parse(["version"]).mode == VersionMode
+  assert args.parse(["sim", "--help"]).mode == HelpMode
+}
+
+pub fn cli_fractional_duration_test() {
+  assert args.parse(["sim", "--duration", "2.5"]).duration_sec == 2.5
+  assert args.parse(["sim", "-d", "15"]).duration_sec == 15.0
+  assert args.parse(["sim", "-d", "soon"]).duration_sec == 60.0
 }
 
 pub fn battery_bar_rendering_test() {
