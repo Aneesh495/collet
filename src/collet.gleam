@@ -1,5 +1,6 @@
 import collet/actor/fleet_manager.{FleetStatusSnapshot}
 import collet/actor/robot_session.{VehicleTelemetry}
+import collet/api/router
 import collet/cli/args.{
   type CliConfig, BenchmarkMode, DaemonMode, HelpMode, SimulateMode,
   ValidateTopologyMode, VersionMode,
@@ -11,10 +12,15 @@ import collet/reservation/table
 import collet/routing/cbs.{AgentTask}
 import collet/routing/space_time_astar
 import collet/simulator/scenario
+import collet/simulator/world.{SimMetrics}
 import collet/topology/map
 import collet/topology/parser
 import gleam/dict
+import gleam/erlang/process
 import gleam/float
+import gleam/http
+import gleam/http/request
+import gleam/http/response
 import gleam/int
 import gleam/io
 import gleam/list
@@ -253,16 +259,60 @@ fn run_daemon(cfg: CliConfig) {
   io.println(
     "\u{001b}[1m\u{001b}[36m>>> Initializing Collet Fleet Orchestration Daemon...\u{001b}[0m",
   )
-  io.println("  Listening on: http://0.0.0.0:" <> int.to_string(cfg.api_port))
-  io.println(
-    "  Prometheus:   http://0.0.0.0:"
-    <> int.to_string(cfg.api_port)
-    <> "/metrics",
-  )
-  io.println(
-    "  Health:       http://0.0.0.0:"
-    <> int.to_string(cfg.api_port)
-    <> "/health",
-  )
-  io.println("  Supervisor:   OneForOne BEAM root started")
+  case serve(cfg.api_port, handle_http) {
+    Error(reason) -> {
+      io.println_error(
+        "Cannot listen on port "
+        <> int.to_string(cfg.api_port)
+        <> ": "
+        <> reason,
+      )
+      halt(1)
+    }
+    Ok(_) -> {
+      let base = "http://0.0.0.0:" <> int.to_string(cfg.api_port)
+      io.println("  Listening on: " <> base)
+      io.println("  Prometheus:   " <> base <> "/metrics")
+      io.println("  Health:       " <> base <> "/health")
+      process.sleep_forever()
+    }
+  }
 }
+
+// Fleet state served by the daemon: no robots are connected yet, so the
+// snapshot and metrics are empty.
+fn handle_http(
+  method: String,
+  path: String,
+  body: String,
+) -> #(Int, String, String) {
+  let http_method = case http.parse_method(method) {
+    Ok(m) -> m
+    Error(_) -> http.Get
+  }
+  let req =
+    request.new()
+    |> request.set_method(http_method)
+    |> request.set_path(path)
+    |> request.set_body(body)
+  let snapshot =
+    FleetStatusSnapshot(
+      total_robots: 0,
+      active_missions_count: 0,
+      pending_tasks_count: 0,
+      utilization_ratio: 0.0,
+      telemetries: [],
+    )
+  let resp = router.handle_request(req, snapshot, SimMetrics(0.0, 0.0, 0, 0, 0))
+  let content_type = case response.get_header(resp, "content-type") {
+    Ok(ct) -> ct
+    Error(_) -> "text/plain"
+  }
+  #(resp.status, content_type, resp.body)
+}
+
+@external(erlang, "collet_http_ffi", "serve")
+fn serve(
+  port: Int,
+  handler: fn(String, String, String) -> #(Int, String, String),
+) -> Result(Nil, String)
