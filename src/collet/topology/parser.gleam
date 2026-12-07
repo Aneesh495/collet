@@ -1,10 +1,13 @@
 import collet/geometry/point.{Point2D}
-import collet/topology/edge.{type Edge}
+import collet/topology/edge.{type Edge, Edge}
 import collet/topology/map.{type WarehouseMap}
-import collet/topology/node.{type Node}
+import collet/topology/node.{type Node, Node}
 import gleam/dict
+import gleam/dynamic/decode
+import gleam/int
 import gleam/json
 import gleam/list
+import gleam/string
 
 // Serializes a WarehouseMap to a formatted JSON string representation.
 pub fn to_json(wmap: WarehouseMap) -> String {
@@ -25,6 +28,79 @@ pub fn to_json(wmap: WarehouseMap) -> String {
     #("edges", edges_json),
   ])
   |> json.to_string
+}
+
+// Parses a facility map in the format written by to_json. Optional node and
+// edge fields fall back to the defaults of node.new_transit / edge.new_linear.
+pub fn from_json(source: String) -> Result(WarehouseMap, String) {
+  case json.parse(source, map_decoder()) {
+    Ok(wmap) -> Ok(wmap)
+    Error(err) -> Error("Invalid facility map JSON: " <> string.inspect(err))
+  }
+}
+
+fn map_decoder() -> decode.Decoder(WarehouseMap) {
+  use id <- decode.field("id", decode.string)
+  use name <- decode.optional_field("name", id, decode.string)
+  use nodes <- decode.field("nodes", decode.list(node_decoder()))
+  use edges <- decode.optional_field("edges", [], decode.list(edge_decoder()))
+  let with_nodes = list.fold(nodes, map.new(id, name), map.add_node)
+  decode.success(list.fold(edges, with_nodes, map.add_edge))
+}
+
+fn node_decoder() -> decode.Decoder(Node) {
+  let default = node.new_transit("", Point2D(x: 0.0, y: 0.0))
+  use id <- decode.field("id", decode.string)
+  use x <- decode.field("x", number())
+  use y <- decode.field("y", number())
+  use clearance <- decode.optional_field(
+    "clearance_radius",
+    default.clearance_radius,
+    number(),
+  )
+  use max_wait <- decode.optional_field(
+    "max_wait_sec",
+    default.max_wait_duration_sec,
+    number(),
+  )
+  decode.success(
+    Node(
+      ..node.new_transit(id, Point2D(x: x, y: y)),
+      clearance_radius: clearance,
+      max_wait_duration_sec: max_wait,
+    ),
+  )
+}
+
+fn edge_decoder() -> decode.Decoder(Edge) {
+  let default = edge.new_linear("", "", "", 0.0, 0.0)
+  use id <- decode.field("id", decode.string)
+  use start <- decode.field("start_node_id", decode.string)
+  use end <- decode.field("end_node_id", decode.string)
+  use length <- decode.field("length_meters", number())
+  use speed <- decode.field("max_forward_speed", number())
+  use width <- decode.optional_field(
+    "corridor_width",
+    default.corridor_width,
+    number(),
+  )
+  use blocked <- decode.optional_field(
+    "is_blocked",
+    default.is_blocked,
+    decode.bool,
+  )
+  decode.success(
+    Edge(
+      ..edge.new_linear(id, start, end, length, speed),
+      corridor_width: width,
+      is_blocked: blocked,
+    ),
+  )
+}
+
+// JSON numbers may be written with or without a fractional part.
+fn number() -> decode.Decoder(Float) {
+  decode.one_of(decode.float, [decode.int |> decode.map(int.to_float)])
 }
 
 // Encodes an individual topological node to a JSON object.

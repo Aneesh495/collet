@@ -49,7 +49,7 @@ pub fn run_with_config(cfg: CliConfig) {
     }
 
     ValidateTopologyMode -> {
-      run_topology_validation()
+      run_topology_validation(cfg)
     }
 
     DaemonMode -> {
@@ -191,30 +191,56 @@ fn run_benchmarks() {
   )
 }
 
-// Runs facility topology validation.
-fn run_topology_validation() {
+// Runs facility topology validation on the --map file, or on the built-in
+// 4x4 demo grid when no map is given. Exits 1 if the map can't be read or
+// parsed, or if validation finds issues.
+fn run_topology_validation(cfg: CliConfig) {
   io.println(
     "\u{001b}[1m\u{001b}[36m>>> Validating Facility Topology Graph...\u{001b}[0m",
   )
-  let wmap =
-    parser.create_grid_warehouse("GRID_4x4", "Validation Grid", 4, 4, 10.0)
-  let errors = map.validate(wmap)
-  let node_cnt = dict.size(wmap.nodes)
-  case errors {
-    [] ->
-      io.println(
-        "\u{001b}[1m\u{001b}[32mTopology Verification: VALID (0 errors found across "
-        <> int.to_string(node_cnt)
-        <> " nodes)\u{001b}[0m",
-      )
-    errs ->
-      io.println(
-        "\u{001b}[1m\u{001b}[31mTopology Verification: FAILED with "
-        <> int.to_string(list.length(errs))
-        <> " issues\u{001b}[0m",
-      )
+  let loaded = case cfg.map_filepath {
+    "" ->
+      Ok(parser.create_grid_warehouse("GRID_4x4", "Validation Grid", 4, 4, 10.0))
+    path ->
+      case read_file(path) {
+        Error(reason) ->
+          Error("Cannot read map file " <> path <> ": " <> reason)
+        Ok(source) -> parser.from_json(source)
+      }
+  }
+  case loaded {
+    Error(msg) -> {
+      io.println_error(msg)
+      halt(1)
+    }
+    Ok(wmap) -> {
+      let node_cnt = dict.size(wmap.nodes)
+      case map.validate(wmap) {
+        [] ->
+          io.println(
+            "\u{001b}[1m\u{001b}[32mTopology Verification: VALID (0 errors found across "
+            <> int.to_string(node_cnt)
+            <> " nodes)\u{001b}[0m",
+          )
+        errs -> {
+          io.println(
+            "\u{001b}[1m\u{001b}[31mTopology Verification: FAILED with "
+            <> int.to_string(list.length(errs))
+            <> " issues\u{001b}[0m",
+          )
+          list.each(errs, fn(e) { io.println("  - " <> e) })
+          halt(1)
+        }
+      }
+    }
   }
 }
+
+@external(erlang, "collet_cli_ffi", "read_file")
+fn read_file(path: String) -> Result(String, String)
+
+@external(erlang, "collet_cli_ffi", "halt")
+fn halt(status: Int) -> Nil
 
 // Starts the fleet management daemon.
 fn run_daemon(cfg: CliConfig) {

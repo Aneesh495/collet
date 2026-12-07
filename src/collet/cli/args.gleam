@@ -12,6 +12,7 @@ pub type CliMode {
 }
 
 // Configuration options parsed from command line arguments.
+// An empty map_filepath means the built-in demo grid.
 pub type CliConfig {
   CliConfig(
     mode: CliMode,
@@ -28,7 +29,7 @@ pub type CliConfig {
 pub fn default_config() -> CliConfig {
   CliConfig(
     mode: SimulateMode,
-    map_filepath: "data/maps/warehouse_grid_5x5.json",
+    map_filepath: "",
     fleet_size: 4,
     duration_sec: 60.0,
     time_step_sec: 0.1,
@@ -111,7 +112,7 @@ COMMANDS:
     version     Display version information
 
 OPTIONS:
-    -m, --map <PATH>          Path to facility topology JSON floor plan
+    -m, --map <PATH>          Facility topology JSON (validate; default: built-in 4x4 grid)
     -n, --fleet-size <INT>    Number of concurrent AMRs (default: 4)
     -d, --duration <SEC>      Simulation duration in seconds (default: 60)
     -p, --port <INT>          HTTP REST and Prometheus metrics port (default: 8080)
