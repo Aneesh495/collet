@@ -1,8 +1,8 @@
 import collet/actor/fleet_manager.{FleetStatusSnapshot}
 import collet/actor/robot_session.{VehicleTelemetry}
 import collet/cli/args.{
-  BenchmarkMode, DaemonMode, HelpMode, SimulateMode, ValidateTopologyMode,
-  VersionMode,
+  BenchmarkMode, CliConfig, DaemonMode, HelpMode, SimulateMode,
+  ValidateTopologyMode, VersionMode,
 }
 import collet/cli/dashboard
 import collet/geometry/transform.{Transform2D}
@@ -39,6 +39,22 @@ pub fn cli_help_and_version_commands_test() {
   assert args.parse(["help"]).mode == HelpMode
   assert args.parse(["version"]).mode == VersionMode
   assert args.parse(["sim", "--help"]).mode == HelpMode
+}
+
+pub fn cli_strict_parsing_rejects_bad_input_test() {
+  assert args.parse_strict(["sim", "-d", "5", "-n", "3"])
+    == Ok(CliConfig(..args.default_config(), duration_sec: 5.0, fleet_size: 3))
+  assert args.parse_strict(["sim", "--bogus"])
+    == Error("Unknown argument: --bogus")
+  assert args.parse_strict(["simulate"]) == Error("Unknown argument: simulate")
+  assert args.parse_strict(["daemon", "--port"])
+    == Error("Missing value for --port")
+  assert args.parse_strict(["daemon", "--port", "http"])
+    == Error("Invalid value for --port: http")
+  assert args.parse_strict(["sim", "-d", "soon"])
+    == Error("Invalid value for --duration: soon")
+  // The lenient parser keeps ignoring them.
+  assert args.parse(["sim", "--bogus"]).mode == SimulateMode
 }
 
 pub fn cli_fractional_duration_test() {
