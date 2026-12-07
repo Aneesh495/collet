@@ -224,6 +224,12 @@ To launch the built-in industrial simulation with live ANSI terminal visualizati
 gleam run sim --fleet-size 4 --duration 60
 ```
 
+### Validating a Facility Map
+Check a facility topology for edges that reference missing nodes. The map uses the JSON layout written by `parser.to_json`: `id`, optional `name`, `nodes` (`id`, `x`, `y`, optional `clearance_radius`, `max_wait_sec`) and `edges` (`id`, `start_node_id`, `end_node_id`, `length_meters`, `max_forward_speed`, optional `corridor_width`, `is_blocked`). Without `--map` it checks the built-in 4x4 demo grid. It exits 1 if the file can't be read or parsed, or if validation finds issues:
+```bash
+gleam run validate --map floor.json
+```
+
 ### Running the Fleet Coordinator Daemon
 To start the BEAM actor supervisor and HTTP/Prometheus metrics server on port 8080:
 ```bash
