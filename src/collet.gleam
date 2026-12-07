@@ -21,9 +21,13 @@ import gleam/list
 import gleam/option.{None}
 
 pub fn main() {
-  let cfg = args.default_config()
+  let cfg = args.parse(plain_arguments())
   run_with_config(cfg)
 }
+
+// Command-line arguments passed to the program (`gleam run -- <args>`).
+@external(erlang, "collet_cli_ffi", "plain_arguments")
+fn plain_arguments() -> List(String)
 
 // Executes Collet under the specified runtime configuration.
 pub fn run_with_config(cfg: CliConfig) {
