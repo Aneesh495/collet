@@ -1,3 +1,4 @@
+import gleam/float
 import gleam/int
 
 // Operational mode chosen via command line invocation.
@@ -45,8 +46,10 @@ pub fn parse(args: List(String)) -> CliConfig {
 fn parse_flags(args: List(String), cfg: CliConfig) -> CliConfig {
   case args {
     [] -> cfg
-    ["--help", ..] | ["-h", ..] -> CliConfig(..cfg, mode: HelpMode)
-    ["--version", ..] | ["-v", ..] -> CliConfig(..cfg, mode: VersionMode)
+    ["--help", ..] | ["-h", ..] | ["help", ..] ->
+      CliConfig(..cfg, mode: HelpMode)
+    ["--version", ..] | ["-v", ..] | ["version", ..] ->
+      CliConfig(..cfg, mode: VersionMode)
     ["sim", ..rest] -> parse_flags(rest, CliConfig(..cfg, mode: SimulateMode))
     ["daemon", ..rest] -> parse_flags(rest, CliConfig(..cfg, mode: DaemonMode))
     ["validate", ..rest] ->
@@ -68,7 +71,11 @@ fn parse_flags(args: List(String), cfg: CliConfig) -> CliConfig {
     ["--duration", dur_str, ..rest] | ["-d", dur_str, ..rest] -> {
       let dur = case int.parse(dur_str) {
         Ok(d) -> int.to_float(d)
-        Error(_) -> cfg.duration_sec
+        Error(_) ->
+          case float.parse(dur_str) {
+            Ok(d) -> d
+            Error(_) -> cfg.duration_sec
+          }
       }
       parse_flags(rest, CliConfig(..cfg, duration_sec: dur))
     }
