@@ -21,8 +21,14 @@ import gleam/list
 import gleam/option.{None}
 
 pub fn main() {
-  let cfg = args.parse(plain_arguments())
-  run_with_config(cfg)
+  case args.parse_strict(plain_arguments()) {
+    Ok(cfg) -> run_with_config(cfg)
+    Error(msg) -> {
+      io.println_error("collet: " <> msg)
+      io.println_error("Run `collet help` for usage.")
+      halt(2)
+    }
+  }
 }
 
 // Command-line arguments passed to the program (`gleam run -- <args>`).

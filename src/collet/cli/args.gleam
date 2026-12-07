@@ -1,5 +1,7 @@
 import gleam/float
 import gleam/int
+import gleam/list
+import gleam/result
 
 // Operational mode chosen via command line invocation.
 pub type CliMode {
@@ -39,61 +41,106 @@ pub fn default_config() -> CliConfig {
 }
 
 // Parses a list of raw CLI string arguments into a typed CliConfig.
+// Lenient: anything it does not understand is ignored.
 pub fn parse(args: List(String)) -> CliConfig {
-  let init_cfg = default_config()
-  parse_flags(args, init_cfg)
+  case parse_flags(args, default_config(), False) {
+    Ok(cfg) -> cfg
+    Error(_) -> default_config()
+  }
 }
 
-fn parse_flags(args: List(String), cfg: CliConfig) -> CliConfig {
+// Like `parse`, but reports unknown commands/options, options missing their
+// value and unparsable numbers instead of silently dropping them.
+pub fn parse_strict(args: List(String)) -> Result(CliConfig, String) {
+  parse_flags(args, default_config(), True)
+}
+
+fn bad_value(strict: Bool, flag: String, value: String, fallback: a) {
+  case strict {
+    True -> Error("Invalid value for " <> flag <> ": " <> value)
+    False -> Ok(fallback)
+  }
+}
+
+fn parse_flags(
+  args: List(String),
+  cfg: CliConfig,
+  strict: Bool,
+) -> Result(CliConfig, String) {
   case args {
-    [] -> cfg
+    [] -> Ok(cfg)
     ["--help", ..] | ["-h", ..] | ["help", ..] ->
-      CliConfig(..cfg, mode: HelpMode)
+      Ok(CliConfig(..cfg, mode: HelpMode))
     ["--version", ..] | ["-v", ..] | ["version", ..] ->
-      CliConfig(..cfg, mode: VersionMode)
-    ["sim", ..rest] -> parse_flags(rest, CliConfig(..cfg, mode: SimulateMode))
-    ["daemon", ..rest] -> parse_flags(rest, CliConfig(..cfg, mode: DaemonMode))
+      Ok(CliConfig(..cfg, mode: VersionMode))
+    ["sim", ..rest] ->
+      parse_flags(rest, CliConfig(..cfg, mode: SimulateMode), strict)
+    ["daemon", ..rest] ->
+      parse_flags(rest, CliConfig(..cfg, mode: DaemonMode), strict)
     ["validate", ..rest] ->
-      parse_flags(rest, CliConfig(..cfg, mode: ValidateTopologyMode))
+      parse_flags(rest, CliConfig(..cfg, mode: ValidateTopologyMode), strict)
     ["benchmark", ..rest] ->
-      parse_flags(rest, CliConfig(..cfg, mode: BenchmarkMode))
+      parse_flags(rest, CliConfig(..cfg, mode: BenchmarkMode), strict)
 
     ["--map", path, ..rest] | ["-m", path, ..rest] ->
-      parse_flags(rest, CliConfig(..cfg, map_filepath: path))
+      parse_flags(rest, CliConfig(..cfg, map_filepath: path), strict)
 
     ["--fleet-size", size_str, ..rest] | ["-n", size_str, ..rest] -> {
       let size = case int.parse(size_str) {
-        Ok(s) -> s
-        Error(_) -> cfg.fleet_size
+        Ok(s) -> Ok(s)
+        Error(_) -> bad_value(strict, "--fleet-size", size_str, cfg.fleet_size)
       }
-      parse_flags(rest, CliConfig(..cfg, fleet_size: size))
+      use s <- result.try(size)
+      parse_flags(rest, CliConfig(..cfg, fleet_size: s), strict)
     }
 
     ["--duration", dur_str, ..rest] | ["-d", dur_str, ..rest] -> {
       let dur = case int.parse(dur_str) {
-        Ok(d) -> int.to_float(d)
+        Ok(d) -> Ok(int.to_float(d))
         Error(_) ->
           case float.parse(dur_str) {
-            Ok(d) -> d
-            Error(_) -> cfg.duration_sec
+            Ok(d) -> Ok(d)
+            Error(_) ->
+              bad_value(strict, "--duration", dur_str, cfg.duration_sec)
           }
       }
-      parse_flags(rest, CliConfig(..cfg, duration_sec: dur))
+      use d <- result.try(dur)
+      parse_flags(rest, CliConfig(..cfg, duration_sec: d), strict)
     }
 
     ["--port", port_str, ..rest] | ["-p", port_str, ..rest] -> {
       let p = case int.parse(port_str) {
-        Ok(val) -> val
-        Error(_) -> cfg.api_port
+        Ok(val) -> Ok(val)
+        Error(_) -> bad_value(strict, "--port", port_str, cfg.api_port)
       }
-      parse_flags(rest, CliConfig(..cfg, api_port: p))
+      use p <- result.try(p)
+      parse_flags(rest, CliConfig(..cfg, api_port: p), strict)
     }
 
     ["--no-cbs", ..rest] ->
-      parse_flags(rest, CliConfig(..cfg, enable_cbs_solver: False))
+      parse_flags(rest, CliConfig(..cfg, enable_cbs_solver: False), strict)
 
-    [_, ..rest] -> parse_flags(rest, cfg)
+    [flag, ..rest] ->
+      case strict {
+        False -> parse_flags(rest, cfg, strict)
+        True ->
+          case rest {
+            [] ->
+              case is_value_flag(flag) {
+                True -> Error("Missing value for " <> flag)
+                False -> Error("Unknown argument: " <> flag)
+              }
+            _ -> Error("Unknown argument: " <> flag)
+          }
+      }
   }
+}
+
+fn is_value_flag(flag: String) -> Bool {
+  list.contains(
+    ["--map", "-m", "--fleet-size", "-n", "--duration", "-d", "--port", "-p"],
+    flag,
+  )
 }
 
 // Formats CLI help message text.
